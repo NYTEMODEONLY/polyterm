@@ -776,3 +776,30 @@ class TestOrderbookCLILiveFlag:
         from polyterm.cli.commands.orderbook import orderbook
         param_names = [p.name for p in orderbook.params]
         assert "refresh" in param_names
+
+
+class TestRawCLOBBookSortingInAnalyzer:
+    """Verify OrderBookAnalyzer._analyze_snapshot and calculate_slippage handle raw ascending-bids / descending-asks."""
+
+    def test_analyze_and_slippage_walk_raw_clob_levels_best_first(self):
+        client = MagicMock(spec=CLOBClient)
+        raw_book = {
+            "bids": [{"price": "0.20", "size": "500"}, {"price": "0.51", "size": "100"}],
+            "asks": [{"price": "0.80", "size": "500"}, {"price": "0.52", "size": "100"}],
+        }
+        client.get_order_book.return_value = raw_book
+        analyzer = OrderBookAnalyzer(client)
+
+        snap = analyzer.analyze("tok-1", depth=20)
+        assert snap is not None
+        assert snap.best_bid == pytest.approx(0.51)
+        assert snap.best_ask == pytest.approx(0.52)
+        assert snap.spread == pytest.approx(0.01)
+
+        buy_slip = analyzer.calculate_slippage("tok-1", "buy", 150)
+        assert buy_slip["best_price"] == pytest.approx(0.52)
+        assert buy_slip["total_cost"] == pytest.approx(100 * 0.52 + 50 * 0.80)
+
+        sell_slip = analyzer.calculate_slippage("tok-1", "sell", 150)
+        assert sell_slip["best_price"] == pytest.approx(0.51)
+        assert sell_slip["total_cost"] == pytest.approx(100 * 0.51 + 50 * 0.20)

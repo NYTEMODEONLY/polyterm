@@ -113,6 +113,19 @@ class CLOBClient:
         except requests.exceptions.RequestException as e:
             raise Exception(f"Failed to get price history: {e}")
 
+    @staticmethod
+    def _extract_order_price(entry: Any) -> Optional[float]:
+        if isinstance(entry, dict):
+            raw = entry.get("price")
+        elif isinstance(entry, (list, tuple)) and len(entry) >= 1:
+            raw = entry[0]
+        else:
+            return None
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
+
     def get_order_book(self, token_id: str, depth: int = 20) -> Dict[str, Any]:
         """Get order book for a market
 
@@ -121,7 +134,7 @@ class CLOBClient:
             depth: Order book depth (number of price levels)
 
         Returns:
-            Order book with bids and asks
+            Order book with bids sorted descending (best bid first) and asks sorted ascending (best ask first)
         """
         url = f"{self.rest_endpoint}/book"
         params = {"token_id": token_id}
@@ -131,11 +144,26 @@ class CLOBClient:
             response.raise_for_status()
             data = response.json()
 
-            # Limit depth if specified
-            if depth and data.get('bids'):
-                data['bids'] = data['bids'][:depth]
-            if depth and data.get('asks'):
-                data['asks'] = data['asks'][:depth]
+            if isinstance(data, dict):
+                if isinstance(data.get("bids"), list):
+                    sorted_bids = sorted(
+                        data["bids"],
+                        key=lambda x: (
+                            self._extract_order_price(x) is not None,
+                            self._extract_order_price(x) or float("-inf"),
+                        ),
+                        reverse=True,
+                    )
+                    data["bids"] = sorted_bids[:depth] if depth else sorted_bids
+                if isinstance(data.get("asks"), list):
+                    sorted_asks = sorted(
+                        data["asks"],
+                        key=lambda x: (
+                            self._extract_order_price(x) is None,
+                            self._extract_order_price(x) if self._extract_order_price(x) is not None else float("inf"),
+                        ),
+                    )
+                    data["asks"] = sorted_asks[:depth] if depth else sorted_asks
 
             return data
         except requests.exceptions.RequestException as e:
@@ -713,16 +741,19 @@ class CLOBClient:
         if not order_book.get("bids") or not order_book.get("asks"):
             return 0.0
 
-        # Handle both formats: list of dicts with 'price' key, or list of [price, size]
-        first_bid = order_book["bids"][0]
-        first_ask = order_book["asks"][0]
+        bid_prices = [
+            p for p in (self._extract_order_price(b) for b in order_book["bids"])
+            if p is not None
+        ]
+        ask_prices = [
+            p for p in (self._extract_order_price(a) for a in order_book["asks"])
+            if p is not None
+        ]
+        if not bid_prices or not ask_prices:
+            return 0.0
 
-        if isinstance(first_bid, dict):
-            best_bid = float(first_bid.get("price", 0))
-            best_ask = float(first_ask.get("price", 0))
-        else:
-            best_bid = float(first_bid[0])
-            best_ask = float(first_ask[0])
+        best_bid = max(bid_prices)
+        best_ask = min(ask_prices)
 
         if best_bid == 0:
             return 0.0

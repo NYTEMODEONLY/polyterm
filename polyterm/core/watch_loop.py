@@ -168,16 +168,20 @@ def rest_top_of_book(book: Any) -> Dict[str, Optional[float]]:
         return empty
     bids = book.get("bids") or []
     asks = book.get("asks") or []
-    best_bid = _level_price(bids[0]) if bids else None
-    best_ask = _level_price(asks[0]) if asks else None
+    valid_bids = [(p, row) for row in bids for p in (_level_price(row),) if p is not None]
+    valid_asks = [(p, row) for row in asks for p in (_level_price(row),) if p is not None]
+    best_bid_pair = max(valid_bids, key=lambda item: item[0]) if valid_bids else None
+    best_ask_pair = min(valid_asks, key=lambda item: item[0]) if valid_asks else None
+    best_bid = best_bid_pair[0] if best_bid_pair is not None else None
+    best_ask = best_ask_pair[0] if best_ask_pair is not None else None
     spread = None
     if best_bid is not None and best_ask is not None:
         spread = best_ask - best_bid
     return {
         "best_bid": best_bid,
         "best_ask": best_ask,
-        "best_bid_size": _level_size(bids[0]) if bids else None,
-        "best_ask_size": _level_size(asks[0]) if asks else None,
+        "best_bid_size": _level_size(best_bid_pair[1]) if best_bid_pair is not None else None,
+        "best_ask_size": _level_size(best_ask_pair[1]) if best_ask_pair is not None else None,
         "spread": spread,
     }
 

@@ -324,3 +324,16 @@ def test_dispatch_watch_notifications_uses_requested_channel_only():
         "sent": True,
     }]
     manager.send.assert_called_once()
+
+
+def test_rest_top_of_book_selects_highest_bid_and_lowest_ask():
+    raw_book = {
+        "bids": [{"price": "0.02", "size": "10"}, {"price": "0.48", "size": "320"}],
+        "asks": [{"price": "0.98", "size": "15"}, {"price": "0.51", "size": "210"}],
+    }
+    top = rest_top_of_book(raw_book)
+    assert top["best_bid"] == pytest.approx(0.48)
+    assert top["best_bid_size"] == pytest.approx(320.0)
+    assert top["best_ask"] == pytest.approx(0.51)
+    assert top["best_ask_size"] == pytest.approx(210.0)
+    assert top["spread"] == pytest.approx(0.03)
