@@ -1445,3 +1445,33 @@ class TestCLOBWebSocketOrderBook:
 
         # Should have attempted to reconnect 2 times (attempts 1 and 2)
         assert mock_websockets.connect.call_count == 2
+
+
+class TestCLOBOrderBookSorting:
+    """Verify Polymarket /book ascending bids and descending asks are sorted best-first before depth slicing."""
+
+    @responses.activate
+    def test_get_order_book_sorts_before_depth_truncation(self):
+        client = CLOBClient(rest_endpoint=CLOB_ENDPOINT)
+        raw_bids = [{"price": f"{0.27 + i * 0.01:.2f}", "size": "100"} for i in range(25)]  # 0.27 -> 0.51 ascending
+        raw_asks = [{"price": f"{0.76 - i * 0.01:.2f}", "size": "100"} for i in range(25)]  # 0.76 -> 0.52 descending
+        responses.add(
+            responses.GET,
+            f"{CLOB_ENDPOINT}/book",
+            json={"bids": raw_bids, "asks": raw_asks},
+            status=200,
+        )
+
+        book = client.get_order_book("tok-1", depth=5)
+        assert len(book["bids"]) == 5
+        assert len(book["asks"]) == 5
+        assert [b["price"] for b in book["bids"]] == ["0.51", "0.50", "0.49", "0.48", "0.47"]
+        assert [a["price"] for a in book["asks"]] == ["0.52", "0.53", "0.54", "0.55", "0.56"]
+
+    def test_calculate_spread_handles_raw_clob_sort_order(self):
+        client = CLOBClient(rest_endpoint=CLOB_ENDPOINT)
+        raw_book = {
+            "bids": [{"price": "0.01", "size": "50"}, {"price": "0.50", "size": "200"}],
+            "asks": [{"price": "0.99", "size": "50"}, {"price": "0.52", "size": "200"}],
+        }
+        assert client.calculate_spread(raw_book) == pytest.approx(4.0)

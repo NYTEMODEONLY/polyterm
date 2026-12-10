@@ -412,9 +412,9 @@ class OrderBookAnalyzer:
         if not bids or not asks:
             return None
 
-        # Parse levels
-        bid_levels = self._parse_levels(bids)
-        ask_levels = self._parse_levels(asks)
+        # Parse levels (bids best-first descending, asks best-first ascending)
+        bid_levels = self._parse_levels(bids, descending=True)
+        ask_levels = self._parse_levels(asks, descending=False)
 
         # Basic metrics
         best_bid = bid_levels[0].price if bid_levels else 0
@@ -467,11 +467,9 @@ class OrderBookAnalyzer:
             warnings=warnings,
         )
 
-    def _parse_levels(self, levels: List) -> List[OrderBookLevel]:
-        """Parse raw order book levels"""
-        parsed = []
-        cumulative = 0.0
-
+    def _parse_levels(self, levels: List, descending: bool = False) -> List[OrderBookLevel]:
+        """Parse raw order book levels sorted best-first before computing cumulative depth."""
+        raw_pairs = []
         for level in levels:
             if isinstance(level, list) and len(level) >= 2:
                 price = safe_float(level[0])
@@ -481,7 +479,13 @@ class OrderBookAnalyzer:
                 size = safe_float(level.get('size', level.get('amount', 0)))
             else:
                 continue
+            raw_pairs.append((price, size))
 
+        raw_pairs.sort(key=lambda pair: pair[0], reverse=descending)
+
+        parsed = []
+        cumulative = 0.0
+        for price, size in raw_pairs:
             cumulative += size
             parsed.append(OrderBookLevel(
                 price=price,
@@ -551,7 +555,8 @@ class OrderBookAnalyzer:
         except Exception as e:
             return {'error': str(e)}
 
-        if side.lower() == 'buy':
+        is_buy = side.lower() == 'buy'
+        if is_buy:
             levels = book.get('asks', [])
         else:
             levels = book.get('bids', [])
@@ -559,7 +564,7 @@ class OrderBookAnalyzer:
         if not levels:
             return {'error': 'No liquidity'}
 
-        parsed = self._parse_levels(levels)
+        parsed = self._parse_levels(levels, descending=not is_buy)
         if not parsed:
             return {'error': 'Could not parse order book'}
 
@@ -628,8 +633,8 @@ class OrderBookAnalyzer:
         except Exception as e:
             return f"Error fetching order book: {e}"
 
-        bids = self._parse_levels(book.get('bids', []))
-        asks = self._parse_levels(book.get('asks', []))
+        bids = self._parse_levels(book.get('bids', []), descending=True)
+        asks = self._parse_levels(book.get('asks', []), descending=False)
 
         if not bids or not asks:
             return "No order book data available"
